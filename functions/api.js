@@ -1,6 +1,6 @@
 
 const APPS_SCRIPT_URL =
-  "https://script.google.com/macros/s/AKfycbx1xPMFYtKYmeEzQNUkTj2UeJpK9m-hwi3G2pdm-q_VMmIyyJQUlHGCz_1RuZ5WkvJy/exec";
+  "https://script.google.com/macros/s/AKfycbx6LVPeIvty2ccQWYRYs5tcHVp9XVOqxYslls-QmIyuUiuoAmUqowAg92CzcpeOlU3gAw/exec";
 
 export async function onRequestPost(context) {
   try {
