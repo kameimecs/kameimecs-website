@@ -1,1 +1,418 @@
 
+<!DOCTYPE html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body{font-family:Arial,sans-serif;background:#f4f1fa;padding:20px;color:#292438}
+    .card{max-width:600px;margin:25px auto;background:white;padding:25px;border-radius:10px;box-shadow:0 2px 8px #0000000b}
+    h2{color:#543b82}
+    label{display:block;font-weight:bold;margin:16px 0 6px}
+    input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #d7d1e2;border-radius:6px;font-size:15px}
+    button{width:100%;padding:13px;background:#6746a5;color:white;border:0;border-radius:7px;margin-top:14px;font-size:16px;cursor:pointer}
+    button:disabled{opacity:.6;cursor:not-allowed}
+    .copyButton{background:#27845a}
+    .logoutButton{background:#b04444}
+    .secondary{background:#8267b6}
+    .hidden{display:none}
+    #message,#linkMessage{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;margin-top:15px}
+    .panel{margin-top:20px;padding:16px;background:#f3effb;border-radius:8px;line-height:1.5}
+    .small{font-size:13px;color:#625b70}
+  </style>
+</head>
+<body>
+
+<div class="card" id="loginCard">
+  <h2>KameiMECS Admin Login</h2>
+  <label>Admin password</label>
+  <input type="password" id="password" placeholder="Enter admin password"
+    onkeydown="if(event.key==='Enter')login()">
+  <button id="loginButton" onclick="login()">Login</button>
+  <div id="loginMessage"></div>
+</div>
+
+<div class="card hidden" id="adminCard">
+  <h2>KameiMECS Admin Panel</h2>
+  <button class="logoutButton" onclick="logout()">Logout</button>
+
+  <hr style="border:0;border-top:1px solid #eee;margin:22px 0">
+
+  <h2>Generate Student Registration Link</h2>
+
+  <label>Student name (optional)</label>
+  <input id="studentName" placeholder="Student name">
+
+  <label>Razorpay Plan ID * <span class="small">(recurring subscription only)</span></label>
+  <input id="planId" placeholder="plan_XXXXXXXXXXXX">
+
+  <div id="oneTimeFeeField" class="hidden">
+    <label>One-time Current-Month Fee (₹) *</label>
+    <input id="customOneTimeAmount" type="number" min="0.01" step="0.01"
+      placeholder="Enter the amount you want to charge">
+    <div class="small">
+      This amount is independent of the subscription plan.
+      It is required only after 12:00 noon IST on the 5th.
+    </div>
+  </div>
+
+  <div id="feeTimingNote" class="small">
+    The one-time fee field will appear automatically after 12:00 noon IST on the 5th of each month.
+  </div>
+
+  <div class="small">
+    Important: An invitation created before the fee window opens has no one-time fee.
+    If the student first sets up payments after the cutoff, create a fresh invitation
+    after the fee field appears.
+  </div>
+
+  <button id="generateButton" onclick="generateLink()">Generate Registration Link</button>
+  <div id="message"></div>
+
+  <div id="linkBox" class="panel hidden">
+    <strong>Registration invitation created.</strong>
+
+    <label>Student Registration Link</label>
+    <input id="registrationUrl" readonly>
+    <button class="copyButton"
+      onclick="copyField('registrationUrl','copyRegistrationMessage')">
+      Copy Registration Link
+    </button>
+    <div id="copyRegistrationMessage" class="small"></div>
+
+    <hr style="border:0;border-top:1px solid #ded7eb;margin:20px 0">
+
+    <div id="manualPaymentSetup">
+      <strong>Manual one-time Payment Link setup</strong>
+
+      <p class="small">
+        In Razorpay Dashboard, create a standard Payment Link using the custom amount
+        and Reference ID shown below. Then paste its short URL here. The system will
+        verify the link with Razorpay before attaching it to this invitation.
+        For a reliable workflow, create and attach this link before sharing the
+        registration invitation. Enter both the short URL and the Payment Link ID
+        shown in the Razorpay Dashboard. If the student is EARLY it will not be used;
+        if the student is LATE it will be required.
+      </p>
+
+      <label>One-time amount (₹)</label>
+      <input id="oneTimeAmount" readonly>
+
+      <label>Reference ID — enter this in Razorpay *</label>
+      <input id="referenceId" readonly>
+      <button class="secondary"
+        onclick="copyField('referenceId','copyReferenceMessage')">
+        Copy Reference ID
+      </button>
+      <div id="copyReferenceMessage" class="small"></div>
+
+      <label>One-time Payment Link URL</label>
+      <input id="paymentLinkUrl" type="url"
+        placeholder="https://rzp.io/i/..." autocomplete="off">
+
+      <label>Payment Link ID *</label>
+      <input id="paymentLinkId" type="text"
+        placeholder="plink_XXXXXXXXXXXX" autocomplete="off">
+
+      <button id="savePaymentLinkButton" onclick="savePaymentLink()">
+        Verify & Save Payment Link
+      </button>
+      <div id="linkMessage"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+let session = '';
+let currentToken = '';
+let feeFieldVisible = false;
+let feeStateTimer = null;
+
+
+// Common API communication function.
+async function callApi(action, data = {}) {
+
+  const response = await fetch('/api', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      action: action,
+      ...data
+    })
+  });
+
+  let result;
+
+  try {
+    result = await response.json();
+  } catch (error) {
+    throw new Error('The server returned an invalid response.');
+  }
+
+  if (!response.ok || result.success !== true) {
+    throw new Error(result.error || 'API request failed.');
+  }
+
+  return result.data;
+}
+
+
+// ADMIN LOGIN
+async function login() {
+
+  const password = document.getElementById('password').value;
+  const button = document.getElementById('loginButton');
+  const message = document.getElementById('loginMessage');
+
+  if (!password) {
+    message.textContent = 'Please enter your password.';
+    return;
+  }
+
+  button.disabled = true;
+  message.textContent = 'Checking...';
+
+  try {
+
+    const r = await callApi('adminLogin', {
+      password: password
+    });
+
+    session = r.session;
+
+    document.getElementById('loginCard').classList.add('hidden');
+    document.getElementById('adminCard').classList.remove('hidden');
+
+    button.disabled = false;
+
+    await refreshFeeFieldState();
+
+    if (feeStateTimer) clearInterval(feeStateTimer);
+
+    feeStateTimer = setInterval(refreshFeeFieldState, 15000);
+
+  } catch (e) {
+
+    message.textContent = e.message || 'Login failed.';
+    button.disabled = false;
+
+  }
+}
+
+
+// ADMIN LOGOUT
+async function logout() {
+
+  const oldSession = session;
+
+  try {
+
+    await callApi('adminLogout', {
+      session: oldSession
+    });
+
+    session = '';
+    currentToken = '';
+
+    if (feeStateTimer) {
+      clearInterval(feeStateTimer);
+      feeStateTimer = null;
+    }
+
+    document.getElementById('password').value = '';
+    document.getElementById('adminCard').classList.add('hidden');
+    document.getElementById('loginCard').classList.remove('hidden');
+    document.getElementById('loginMessage').textContent =
+      'You have successfully logged out.';
+    document.getElementById('message').textContent = '';
+    document.getElementById('linkBox').classList.add('hidden');
+
+  } catch (e) {
+
+    alert(e.message || 'Logout failed.');
+
+  }
+}
+
+
+// CHECK THE INDIA-TIME FEE WINDOW
+async function refreshFeeFieldState() {
+
+  if (!session) return;
+
+  try {
+
+    const r = await callApi('getAdminFeeFieldState', {
+      session: session
+    });
+
+    feeFieldVisible = !!r.showOneTimeFee;
+
+    const wrapper = document.getElementById('oneTimeFeeField');
+    const amount = document.getElementById('customOneTimeAmount');
+
+    wrapper.classList.toggle('hidden', !feeFieldVisible);
+    amount.required = feeFieldVisible;
+
+    document.getElementById('feeTimingNote').textContent =
+      feeFieldVisible
+        ? 'Late-registration window is open (' + r.checkedAt +
+          '). Enter the current-month fee.'
+        : 'The one-time fee field will appear automatically after 12:00 noon IST on the 5th of each month.';
+
+  } catch (e) {
+
+    document.getElementById('feeTimingNote').textContent =
+      'Could not verify the current India-time fee window. Refresh this page or log in again.';
+
+  }
+}
+
+
+// GENERATE REGISTRATION INVITATION
+async function generateLink() {
+
+  const data = {
+    studentName: document.getElementById('studentName').value,
+    planId: document.getElementById('planId').value,
+    oneTimeAmount: feeFieldVisible
+      ? document.getElementById('customOneTimeAmount').value
+      : ''
+  };
+
+  const msg = document.getElementById('message');
+  const button = document.getElementById('generateButton');
+
+  document.getElementById('linkBox').classList.add('hidden');
+
+  msg.textContent = 'Generating invitation...';
+  button.disabled = true;
+
+  try {
+
+    const r = await callApi('adminCreateInvitation', {
+      session: session,
+      data: data
+    });
+
+    currentToken = r.token;
+
+    msg.textContent = 'Invitation successfully created.';
+
+    // Always generate the public Cloudflare registration URL.
+    const registrationUrl =
+      window.location.origin +
+      '/registration.html?token=' +
+      encodeURIComponent(r.token);
+
+    document.getElementById('registrationUrl').value = registrationUrl;
+    document.getElementById('referenceId').value = r.referenceId;
+    document.getElementById('oneTimeAmount').value =
+      r.oneTimeAmountRupees || '';
+
+    document.getElementById('manualPaymentSetup')
+      .classList.toggle('hidden', r.mode !== 'LATE');
+
+    document.getElementById('paymentLinkUrl').value = '';
+    document.getElementById('paymentLinkId').value = '';
+    document.getElementById('linkMessage').textContent = '';
+
+    document.getElementById('linkBox').classList.remove('hidden');
+
+    button.disabled = false;
+
+    document.getElementById('customOneTimeAmount').value = '';
+
+  } catch (e) {
+
+    msg.textContent = e.message || 'Could not create invitation.';
+    button.disabled = false;
+
+  }
+}
+
+
+// VERIFY AND SAVE MANUAL PAYMENT LINK
+async function savePaymentLink() {
+
+  if (!currentToken) {
+    document.getElementById('linkMessage').textContent =
+      'Generate an invitation first.';
+    return;
+  }
+
+  const url = document.getElementById('paymentLinkUrl').value.trim();
+  const id = document.getElementById('paymentLinkId').value.trim();
+
+  const button = document.getElementById('savePaymentLinkButton');
+  const msg = document.getElementById('linkMessage');
+
+  if (!url) {
+    msg.textContent = 'Paste the Razorpay Payment Link URL first.';
+    return;
+  }
+
+  if (!id) {
+    msg.textContent = 'Enter the Payment Link ID beginning with plink_.';
+    return;
+  }
+
+  button.disabled = true;
+  msg.textContent = 'Checking this Payment Link with Razorpay...';
+
+  try {
+
+    const r = await callApi('adminSavePaymentLink', {
+      session: session,
+      token: currentToken,
+      pastedUrl: url,
+      pastedId: id
+    });
+
+    msg.textContent =
+      'Verified and saved.\n' +
+      'Payment Link ID: ' + r.paymentLinkId +
+      '\nStatus: ' + r.status +
+      '\nAmount: ₹' + r.amountRupees;
+
+    button.disabled = false;
+
+  } catch (e) {
+
+    msg.textContent = e.message || 'Could not verify this Payment Link.';
+    button.disabled = false;
+
+  }
+}
+
+
+// COPY FIELD CONTENT
+async function copyField(fieldId, messageId) {
+
+  const field = document.getElementById(fieldId);
+  const msg = document.getElementById(messageId);
+
+  try {
+
+    await navigator.clipboard.writeText(field.value);
+
+  } catch (e) {
+
+    field.select();
+    field.setSelectionRange(0, 99999);
+
+    if (!document.execCommand('copy')) {
+      msg.textContent = 'Please copy the value manually.';
+      return;
+    }
+
+  }
+
+  msg.textContent = 'Copied successfully.';
+}
+</script>
+
+</body>
+</html>
+
