@@ -1,7 +1,5 @@
-
 const APPS_SCRIPT_URL =
-  "https://script.google.com/macros/s/AKfycbx6LVPeIvty2ccQWYRYs5tcHVp9XVOqxYslls-QmIyuUiuoAmUqowAg92CzcpeOlU3gAw/exec";
-
+ "https://script.google.com/macros/s/AKfycbzY3cRvz9fA0kA89bD8sB1cvRDchK0Yn1aWA8n-gm1gD4ILfeJf4znKijmm70K_BGxR/exec";
 export async function onRequestPost(context) {
   try {
     const request = await context.request.json();
