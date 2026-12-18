@@ -2,6 +2,7 @@
 <!DOCTYPE html>
 <html>
 <head>
+  <base target="_top">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <style>
     body{font-family:Arial,sans-serif;background:#f4f1fa;padding:20px;color:#292438}
@@ -13,7 +14,6 @@
     button:disabled{opacity:.6;cursor:not-allowed}
     .copyButton{background:#27845a}
     .logoutButton{background:#b04444}
-    .secondary{background:#8267b6}
     .hidden{display:none}
     #message,#linkMessage{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;margin-top:15px}
     .panel{margin-top:20px;padding:16px;background:#f3effb;border-radius:8px;line-height:1.5}
@@ -42,13 +42,15 @@
   <label>Student name (optional)</label>
   <input id="studentName" placeholder="Student name">
 
-  <label>Razorpay Plan ID * <span class="small">(recurring subscription only)</span></label>
+  <label>Razorpay Plan ID *
+    <span class="small">(recurring subscription only)</span>
+  </label>
   <input id="planId" placeholder="plan_XXXXXXXXXXXX">
 
   <div id="oneTimeFeeField" class="hidden">
     <label>One-time Current-Month Fee (₹) *</label>
-    <input id="customOneTimeAmount" type="number" min="0.01" step="0.01"
-      placeholder="Enter the amount you want to charge">
+    <input id="customOneTimeAmount" type="number" min="0.01"
+      step="0.01" placeholder="Enter the amount you want to charge">
     <div class="small">
       This amount is independent of the subscription plan.
       It is required only after 12:00 noon IST on the 5th.
@@ -56,16 +58,20 @@
   </div>
 
   <div id="feeTimingNote" class="small">
-    The one-time fee field will appear automatically after 12:00 noon IST on the 5th of each month.
+    The one-time fee field will appear automatically after
+    12:00 noon IST on the 5th of each month.
   </div>
 
   <div class="small">
-    Important: An invitation created before the fee window opens has no one-time fee.
-    If the student first sets up payments after the cutoff, create a fresh invitation
-    after the fee field appears.
+    Important: An invitation created before the fee window opens
+    has no one-time fee. If the student first sets up payments
+    after the cutoff, create a fresh invitation after the fee field appears.
   </div>
 
-  <button id="generateButton" onclick="generateLink()">Generate Registration Link</button>
+  <button id="generateButton" onclick="generateLink()">
+    Generate Registration Link
+  </button>
+
   <div id="message"></div>
 
   <div id="linkBox" class="panel hidden">
@@ -79,173 +85,133 @@
     </button>
     <div id="copyRegistrationMessage" class="small"></div>
 
-    <hr style="border:0;border-top:1px solid #ded7eb;margin:20px 0">
+    <div id="automaticPaymentSetup" class="hidden">
+      <hr style="border:0;border-top:1px solid #ded7eb;margin:20px 0">
 
-    <div id="manualPaymentSetup">
-      <strong>Manual one-time Payment Link setup</strong>
-
+      <strong>Automatic One-Time Payment Link</strong>
       <p class="small">
-        In Razorpay Dashboard, create a standard Payment Link using the custom amount
-        and Reference ID shown below. Then paste its short URL here. The system will
-        verify the link with Razorpay before attaching it to this invitation.
-        For a reliable workflow, create and attach this link before sharing the
-        registration invitation. Enter both the short URL and the Payment Link ID
-        shown in the Razorpay Dashboard. If the student is EARLY it will not be used;
-        if the student is LATE it will be required.
+        Razorpay has automatically generated the current-month
+        payment link. Share this link with the student along with
+        the registration invitation.
       </p>
 
-      <label>One-time amount (₹)</label>
-      <input id="oneTimeAmount" readonly>
+      <label>One-time Payment Link</label>
+      <input id="paymentLinkUrl" readonly>
 
-      <label>Reference ID — enter this in Razorpay *</label>
-      <input id="referenceId" readonly>
-      <button class="secondary"
-        onclick="copyField('referenceId','copyReferenceMessage')">
-        Copy Reference ID
+      <button class="copyButton"
+        onclick="copyField('paymentLinkUrl','copyPaymentMessage')">
+        Copy Payment Link
       </button>
-      <div id="copyReferenceMessage" class="small"></div>
+      <div id="copyPaymentMessage" class="small"></div>
 
-      <label>One-time Payment Link URL</label>
-      <input id="paymentLinkUrl" type="url"
-        placeholder="https://rzp.io/i/..." autocomplete="off">
+      <label>Payment Link ID</label>
+      <input id="paymentLinkId" readonly>
+    </div>
 
-      <label>Payment Link ID *</label>
-      <input id="paymentLinkId" type="text"
-        placeholder="plink_XXXXXXXXXXXX" autocomplete="off">
-
-      <button id="savePaymentLinkButton" onclick="savePaymentLink()">
-        Verify & Save Payment Link
-      </button>
-      <div id="linkMessage"></div>
+    <div id="earlyPaymentNote" class="small hidden">
+      This is an EARLY registration. No one-time Payment Link
+      is required.
     </div>
   </div>
 </div>
 
 <script>
+const REGISTRATION_PAGE_URL =
+  new URL('/registration.html', window.location.origin).href;
+
 let session = '';
-let currentToken = '';
 let feeFieldVisible = false;
 let feeStateTimer = null;
 
-
-// Common API communication function.
-async function callApi(action, data = {}) {
-
+// All frontend requests go through the Cloudflare API.
+async function api(action, payload = {}) {
   const response = await fetch('/api', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      action: action,
-      ...data
-    })
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({action, ...payload})
   });
 
   let result;
 
   try {
     result = await response.json();
-  } catch (error) {
+  } catch (e) {
     throw new Error('The server returned an invalid response.');
   }
 
-  if (!response.ok || result.success !== true) {
-    throw new Error(result.error || 'API request failed.');
+  if (!response.ok || !result.success) {
+    throw new Error(result.error || 'The request failed.');
   }
 
   return result.data;
 }
 
-
-// ADMIN LOGIN
 async function login() {
-
   const password = document.getElementById('password').value;
   const button = document.getElementById('loginButton');
-  const message = document.getElementById('loginMessage');
+  const msg = document.getElementById('loginMessage');
 
   if (!password) {
-    message.textContent = 'Please enter your password.';
+    msg.textContent = 'Please enter your password.';
     return;
   }
 
   button.disabled = true;
-  message.textContent = 'Checking...';
+  msg.textContent = 'Checking...';
 
   try {
-
-    const r = await callApi('adminLogin', {
-      password: password
-    });
+    const r = await api('adminLogin', {password});
 
     session = r.session;
 
     document.getElementById('loginCard').classList.add('hidden');
     document.getElementById('adminCard').classList.remove('hidden');
 
-    button.disabled = false;
+    msg.textContent = '';
 
     await refreshFeeFieldState();
 
     if (feeStateTimer) clearInterval(feeStateTimer);
-
     feeStateTimer = setInterval(refreshFeeFieldState, 15000);
 
   } catch (e) {
-
-    message.textContent = e.message || 'Login failed.';
+    msg.textContent = e.message || 'Login failed.';
+  } finally {
     button.disabled = false;
-
   }
 }
 
-
-// ADMIN LOGOUT
 async function logout() {
-
   const oldSession = session;
 
   try {
-
-    await callApi('adminLogout', {
-      session: oldSession
-    });
-
-    session = '';
-    currentToken = '';
-
-    if (feeStateTimer) {
-      clearInterval(feeStateTimer);
-      feeStateTimer = null;
-    }
-
-    document.getElementById('password').value = '';
-    document.getElementById('adminCard').classList.add('hidden');
-    document.getElementById('loginCard').classList.remove('hidden');
-    document.getElementById('loginMessage').textContent =
-      'You have successfully logged out.';
-    document.getElementById('message').textContent = '';
-    document.getElementById('linkBox').classList.add('hidden');
-
+    await api('adminLogout', {session: oldSession});
   } catch (e) {
-
     alert(e.message || 'Logout failed.');
-
+    return;
   }
+
+  session = '';
+
+  if (feeStateTimer) {
+    clearInterval(feeStateTimer);
+    feeStateTimer = null;
+  }
+
+  document.getElementById('password').value = '';
+  document.getElementById('adminCard').classList.add('hidden');
+  document.getElementById('loginCard').classList.remove('hidden');
+  document.getElementById('loginMessage').textContent =
+    'You have successfully logged out.';
+  document.getElementById('message').textContent = '';
+  document.getElementById('linkBox').classList.add('hidden');
 }
 
-
-// CHECK THE INDIA-TIME FEE WINDOW
 async function refreshFeeFieldState() {
-
   if (!session) return;
 
   try {
-
-    const r = await callApi('getAdminFeeFieldState', {
-      session: session
-    });
+    const r = await api('getAdminFeeFieldState', {session});
 
     feeFieldVisible = !!r.showOneTimeFee;
 
@@ -262,17 +228,12 @@ async function refreshFeeFieldState() {
         : 'The one-time fee field will appear automatically after 12:00 noon IST on the 5th of each month.';
 
   } catch (e) {
-
     document.getElementById('feeTimingNote').textContent =
       'Could not verify the current India-time fee window. Refresh this page or log in again.';
-
   }
 }
 
-
-// GENERATE REGISTRATION INVITATION
 async function generateLink() {
-
   const data = {
     studentName: document.getElementById('studentName').value,
     planId: document.getElementById('planId').value,
@@ -290,115 +251,67 @@ async function generateLink() {
   button.disabled = true;
 
   try {
-
-    const r = await callApi('adminCreateInvitation', {
-      session: session,
-      data: data
+    const r = await api('adminCreateInvitation', {
+      session,
+      data
     });
 
-    currentToken = r.token;
-
-    msg.textContent = 'Invitation successfully created.';
-
-    // Always generate the public Cloudflare registration URL.
     const registrationUrl =
-      window.location.origin +
-      '/registration.html?token=' +
-      encodeURIComponent(r.token);
+      REGISTRATION_PAGE_URL + '?token=' + encodeURIComponent(r.token);
 
     document.getElementById('registrationUrl').value = registrationUrl;
-    document.getElementById('referenceId').value = r.referenceId;
-    document.getElementById('oneTimeAmount').value =
-      r.oneTimeAmountRupees || '';
 
-    document.getElementById('manualPaymentSetup')
-      .classList.toggle('hidden', r.mode !== 'LATE');
+    // Show the automatic Payment Link only for LATE registrations.
+    const isLate = r.mode === 'LATE';
 
-    document.getElementById('paymentLinkUrl').value = '';
-    document.getElementById('paymentLinkId').value = '';
-    document.getElementById('linkMessage').textContent = '';
+    document.getElementById('automaticPaymentSetup')
+      .classList.toggle('hidden', !isLate);
+
+    document.getElementById('earlyPaymentNote')
+      .classList.toggle('hidden', isLate);
+
+    if (isLate) {
+      if (!r.paymentLinkUrl || !r.paymentLinkId) {
+        throw new Error(
+          'The invitation was created, but the automatic Payment Link was not returned. Please check the invitation in the Admin database before generating another one.'
+        );
+      }
+
+      document.getElementById('paymentLinkUrl').value =
+        r.paymentLinkUrl;
+
+      document.getElementById('paymentLinkId').value =
+        r.paymentLinkId;
+    } else {
+      document.getElementById('paymentLinkUrl').value = '';
+      document.getElementById('paymentLinkId').value = '';
+    }
+
+    document.getElementById('copyRegistrationMessage').textContent = '';
+    document.getElementById('copyPaymentMessage').textContent = '';
 
     document.getElementById('linkBox').classList.remove('hidden');
 
-    button.disabled = false;
+    msg.textContent = isLate
+      ? 'Invitation and one-time Payment Link successfully created.'
+      : 'Registration invitation successfully created.';
 
     document.getElementById('customOneTimeAmount').value = '';
 
   } catch (e) {
-
     msg.textContent = e.message || 'Could not create invitation.';
+  } finally {
     button.disabled = false;
-
   }
 }
 
-
-// VERIFY AND SAVE MANUAL PAYMENT LINK
-async function savePaymentLink() {
-
-  if (!currentToken) {
-    document.getElementById('linkMessage').textContent =
-      'Generate an invitation first.';
-    return;
-  }
-
-  const url = document.getElementById('paymentLinkUrl').value.trim();
-  const id = document.getElementById('paymentLinkId').value.trim();
-
-  const button = document.getElementById('savePaymentLinkButton');
-  const msg = document.getElementById('linkMessage');
-
-  if (!url) {
-    msg.textContent = 'Paste the Razorpay Payment Link URL first.';
-    return;
-  }
-
-  if (!id) {
-    msg.textContent = 'Enter the Payment Link ID beginning with plink_.';
-    return;
-  }
-
-  button.disabled = true;
-  msg.textContent = 'Checking this Payment Link with Razorpay...';
-
-  try {
-
-    const r = await callApi('adminSavePaymentLink', {
-      session: session,
-      token: currentToken,
-      pastedUrl: url,
-      pastedId: id
-    });
-
-    msg.textContent =
-      'Verified and saved.\n' +
-      'Payment Link ID: ' + r.paymentLinkId +
-      '\nStatus: ' + r.status +
-      '\nAmount: ₹' + r.amountRupees;
-
-    button.disabled = false;
-
-  } catch (e) {
-
-    msg.textContent = e.message || 'Could not verify this Payment Link.';
-    button.disabled = false;
-
-  }
-}
-
-
-// COPY FIELD CONTENT
 async function copyField(fieldId, messageId) {
-
   const field = document.getElementById(fieldId);
   const msg = document.getElementById(messageId);
 
   try {
-
     await navigator.clipboard.writeText(field.value);
-
   } catch (e) {
-
     field.select();
     field.setSelectionRange(0, 99999);
 
@@ -406,7 +319,6 @@ async function copyField(fieldId, messageId) {
       msg.textContent = 'Please copy the value manually.';
       return;
     }
-
   }
 
   msg.textContent = 'Copied successfully.';
@@ -415,4 +327,3 @@ async function copyField(fieldId, messageId) {
 
 </body>
 </html>
-
