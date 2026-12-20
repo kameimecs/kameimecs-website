@@ -37,12 +37,16 @@ export async function onRequestPost(context) {
     }
 
     const event = JSON.parse(rawBody);
-    // We only need the successful subscription charge event for this workflow.
-    if (event.event !== "subscription.charged") {
+    // Forward the subscription charge and terminal refund-status events used by this workflow.
+    const supportedEvents = ["subscription.charged", "refund.failed", "refund.processed"];
+    if (!supportedEvents.includes(event.event)) {
       return Response.json({ success: true, ignored: true });
     }
 
     const eventId = context.request.headers.get("x-razorpay-event-id") || "";
+    if (!eventId) {
+      return Response.json({ success: false, error: "Missing Razorpay event ID." }, { status: 400 });
+    }
     const response = await fetch(APPS_SCRIPT_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
