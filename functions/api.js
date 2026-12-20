@@ -12,6 +12,7 @@ export async function onRequestPost(context) {
       "adminLogin",
       "adminLogout",
       "adminCreateInvitation",
+      "adminPrepareEarlySubscription",
       "adminPrepareOneTimePayment",
       "adminSavePaymentLink"
     ];
