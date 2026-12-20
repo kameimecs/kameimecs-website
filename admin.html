@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KameiMECS Admin Panel</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;padding:24px;background:#f4f1fa;font-family:Arial,sans-serif;color:#292438}
+    .wrap{max-width:760px;margin:auto}
+    .card{background:#fff;padding:24px;margin:0 0 18px;border-radius:12px;box-shadow:0 2px 10px #0000000b}
+    h1,h2{color:#543b82;margin-top:0}
+    h1{font-size:24px}h2{font-size:19px}
+    label{display:block;font-weight:700;margin:16px 0 7px}
+    input,select{width:100%;padding:12px;border:1px solid #d7d1e2;border-radius:7px;font-size:15px}
+    button{padding:13px 16px;border:0;border-radius:7px;background:#6746a5;color:#fff;font-size:15px;font-weight:700;cursor:pointer;margin-top:14px}
+    button:disabled{background:#aaa;cursor:not-allowed}
+    .secondary{background:#8267b6}.logout{float:right;background:#eee;color:#44385b}
+    .hidden{display:none!important}.muted{color:#625b70;font-size:13px;line-height:1.5}
+    .message{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;margin-top:12px}
+    .panel{background:#f3effb;border-radius:8px;padding:16px;margin-top:16px;line-height:1.5}
+    .step{border-top:1px solid #e8e2f0;padding-top:18px;margin-top:20px}
+    .row{display:flex;gap:12px;flex-wrap:wrap}.row button{flex:1}
+    .success{color:#176b3a}.warning{color:#8a5200}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <section class="card" id="loginCard">
+    <h1>KameiMECS Admin Login</h1>
+    <label for="password">Admin password</label>
+    <input id="password" type="password" placeholder="Enter admin password">
+    <button id="loginButton" onclick="login()">Login</button>
+    <div id="loginMessage" class="message"></div>
+  </section>
+
+  <main class="card hidden" id="adminCard">
+    <button class="logout" onclick="logout()">Logout</button>
+    <h1>KameiMECS Admin Panel</h1>
+    <h2>1. Create registration invitation</h2>
+    <label for="studentName">Student name (optional)</label>
+    <input id="studentName" placeholder="Student name">
+    <label for="startMonth">Class start month *</label>
+    <select id="startMonth" required></select>
+    <label for="originalMonthlyFee">Original monthly fee (₹) *</label>
+    <input id="originalMonthlyFee" type="number" min="0.01" step="0.01" placeholder="e.g. 7440">
+    <p class="muted">Choose the month classes begin. Registrations through 11:59:59 PM IST on the 1st qualify for the early subscription. After that cutoff, the admin prepares a one-time current-month payment and the subscription begins the following month. The recurring fee includes a 2.5% discount.</p>
+    <button id="createButton" onclick="createInvitation()">Create Registration Link</button>
+    <div id="message" class="message"></div>
+
+    <section id="invitationPanel" class="panel hidden">
+      <strong>Registration invitation created.</strong>
+      <label>Student registration link</label>
+      <input id="registrationUrl" readonly>
+      <button class="secondary" onclick="copyField('registrationUrl','copyRegMessage')">Copy Registration Link</button>
+      <div id="copyRegMessage" class="muted"></div>
+      <p id="feeSummary" class="muted"></p>
+      <p class="muted">Razorpay Plan ID: <span id="planId"></span></p>
+
+      <div class="step hidden" id="oneTimeStep">
+        <h2>2. Prepare the current-month one-time payment</h2>
+        <p class="muted">Required for late registrations. The subscription will begin in the month after the selected class start month.</p>
+        <label for="oneTimeType">One-time amount</label>
+        <select id="oneTimeType" onchange="toggleManualAmount()">
+          <option value="STANDARD_5_PERCENT">Standard amount — 5% discount on original monthly fee</option>
+          <option value="MANUAL">Enter a custom amount</option>
+        </select>
+        <div id="manualAmountBox" class="hidden">
+          <label for="manualAmount">Custom one-time amount (₹)</label>
+          <input id="manualAmount" type="number" min="0.01" step="0.01" placeholder="Enter amount">
+        </div>
+        <button id="prepareOneTimeButton" class="secondary" onclick="prepareOneTimePayment()">Confirm prepare</button>
+        <div id="oneTimePanel" class="panel hidden">
+          <strong>Amount and reference are ready.</strong>
+          <p>Amount to enter in Razorpay: <strong id="oneTimeAmount"></strong></p>
+          <label>Reference ID — copy this exactly into Razorpay</label>
+          <input id="referenceId" readonly>
+          <button class="secondary" onclick="copyField('referenceId','copyReferenceMessage')">Copy Reference ID</button>
+          <div id="copyReferenceMessage" class="muted"></div>
+          <p class="muted">In Razorpay Dashboard, create a standard Payment Link in INR. Use this exact amount and Reference ID. Keep partial payments disabled and do not create a UPI-only link. Then paste the generated short URL and Payment Link ID below.</p>
+          <label for="paymentLinkUrl">Razorpay short URL</label>
+          <input id="paymentLinkUrl" placeholder="https://rzp.io/..." autocomplete="off">
+          <label for="paymentLinkId">Payment Link ID</label>
+          <input id="paymentLinkId" placeholder="plink_..." autocomplete="off">
+          <button id="savePaymentLinkButton" onclick="savePaymentLink()">Verify & Attach Payment Link</button>
+          <div id="paymentLinkMessage" class="message"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+const REGISTRATION_PAGE_URL = new URL('/registration.html', window.location.origin).href;
+let session = '';
+let currentToken = '';
+
+async function api(action, payload = {}) {
+  const response = await fetch('/api', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action,...payload})
+  });
+  let result;
+  try { result = await response.json(); }
+  catch(e) { throw new Error('The server returned an invalid response.'); }
+  if (!response.ok || !result.success) throw new Error(result.error || 'The request failed.');
+  return result.data;
+}
+async function login() {
+  const password=document.getElementById('password').value;
+  const button=document.getElementById('loginButton');
+  const msg=document.getElementById('loginMessage');
+  if(!password){msg.textContent='Please enter your password.';return;}
+  button.disabled=true;msg.textContent='Checking...';
+  try{
+    const r=await api('adminLogin',{password});
+    session=r.session;
+    document.getElementById('loginCard').classList.add('hidden');
+    document.getElementById('adminCard').classList.remove('hidden');
+    msg.textContent='';
+  }catch(e){msg.textContent=e.message||'Login failed.';}
+  finally{button.disabled=false;}
+}
+async function logout(){
+  try{await api('adminLogout',{session});}
+  catch(e){alert(e.message||'Logout failed.');return;}
+  session='';currentToken='';
+  document.getElementById('password').value='';
+  document.getElementById('adminCard').classList.add('hidden');
+  document.getElementById('loginCard').classList.remove('hidden');
+  document.getElementById('invitationPanel').classList.add('hidden');
+  document.getElementById('message').textContent='';
+}
+function initStartMonthOptions(){
+  const select=document.getElementById('startMonth');
+  const now=new Date();
+  const first=new Date(now.getFullYear(),now.getMonth(),1);
+  for(let i=0;i<2;i++){
+    const d=new Date(first.getFullYear(),first.getMonth()+i,1);
+    const key=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+    const label=d.toLocaleDateString('en-IN',{month:'long',year:'numeric'});
+    const option=document.createElement('option');option.value=key;option.textContent=label;
+    select.appendChild(option);
+  }
+}
+async function createInvitation(){
+  const originalMonthlyFee=document.getElementById('originalMonthlyFee').value;
+  const startMonth=document.getElementById('startMonth').value;
+  const button=document.getElementById('createButton');
+  const msg=document.getElementById('message');
+  document.getElementById('invitationPanel').classList.add('hidden');
+  if(!originalMonthlyFee||Number(originalMonthlyFee)<=0){msg.textContent='Enter a valid original monthly fee.';return;}
+  button.disabled=true;msg.textContent='Creating invitation and checking for a matching monthly plan...';
+  try{
+    const r=await api('adminCreateInvitation',{session,data:{
+      studentName:document.getElementById('studentName').value,
+      originalMonthlyFee,startMonth
+    }});
+    currentToken=r.token;
+    document.getElementById('registrationUrl').value=REGISTRATION_PAGE_URL+'?token='+encodeURIComponent(r.token);
+    document.getElementById('feeSummary').textContent='Class start month: '+r.startMonth+' | Mode: '+r.mode+' | Subscription starts: '+r.subscriptionStartDate+' | Original fee: ₹'+r.originalMonthlyFeeRupees+' | Recurring fee after 2.5% discount: ₹'+r.recurringFeeRupees;
+    document.getElementById('oneTimeStep').classList.toggle('hidden',r.mode!=='LATE');
+    document.getElementById('planId').textContent=r.planId;
+    document.getElementById('oneTimePanel').classList.add('hidden');
+    document.getElementById('paymentLinkMessage').textContent='';
+    document.getElementById('message').textContent='Registration invitation created successfully.';
+    document.getElementById('invitationPanel').classList.remove('hidden');
+  }catch(e){msg.textContent=e.message||'Could not create invitation.';}
+  finally{button.disabled=false;}
+}
+function toggleManualAmount(){
+  const manual=document.getElementById('oneTimeType').value==='MANUAL';
+  document.getElementById('manualAmountBox').classList.toggle('hidden',!manual);
+}
+async function prepareOneTimePayment(){
+  if(!currentToken){return;}
+  const type=document.getElementById('oneTimeType').value;
+  const manualAmount=document.getElementById('manualAmount').value;
+  const button=document.getElementById('prepareOneTimeButton');
+  button.disabled=true;
+  document.getElementById('paymentLinkMessage').textContent='Preparing one-time amount...';
+  try{
+    const r=await api('adminPrepareOneTimePayment',{session,token:currentToken,type,manualAmount});
+    document.getElementById('oneTimeAmount').textContent='₹'+r.amountRupees;
+    document.getElementById('referenceId').value=r.referenceId;
+    document.getElementById('oneTimePanel').classList.remove('hidden');
+    document.getElementById('paymentLinkMessage').textContent='Amount prepared. Create the Payment Link in Razorpay Dashboard, then attach it here.';
+  }catch(e){document.getElementById('paymentLinkMessage').textContent=e.message||'Could not prepare the amount.';}
+  finally{button.disabled=false;}
+}
+async function savePaymentLink(){
+  const button=document.getElementById('savePaymentLinkButton');
+  button.disabled=true;
+  document.getElementById('paymentLinkMessage').textContent='Verifying Payment Link with Razorpay...';
+  try{
+    const r=await api('adminSavePaymentLink',{
+      session,token:currentToken,
+      pastedUrl:document.getElementById('paymentLinkUrl').value,
+      pastedId:document.getElementById('paymentLinkId').value
+    });
+    document.getElementById('paymentLinkMessage').textContent='Verified and attached successfully. Amount: ₹'+r.amountRupees+'. The registration link is now ready to share.';
+  }catch(e){document.getElementById('paymentLinkMessage').textContent=e.message||'Could not verify the Payment Link.';}
+  finally{button.disabled=false;}
+}
+async function copyField(fieldId,messageId){
+  const field=document.getElementById(fieldId),msg=document.getElementById(messageId);
+  try{await navigator.clipboard.writeText(field.value);}
+  catch(e){
+    field.select();field.setSelectionRange(0,99999);
+    if(!document.execCommand('copy')){msg.textContent='Please copy the value manually.';return;}
+  }
+  msg.textContent='Copied successfully.';
+}
+document.getElementById('password').addEventListener('keydown',e=>{if(e.key==='Enter')login();});
+initStartMonthOptions();
+</script>
+</body>
+</html>

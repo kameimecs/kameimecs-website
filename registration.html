@@ -1,0 +1,378 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body{margin:0;padding:20px;background:#f4f1fa;font-family:Arial,sans-serif;color:#292438}
+    .container{max-width:680px;margin:auto}
+    .banner{width:100%;display:block;border-radius:10px;margin-bottom:18px}
+    .card{background:white;padding:24px;margin-bottom:16px;border-radius:10px;box-shadow:0 2px 8px #0000000b}
+    h2{margin-top:0;color:#543b82}
+    label{display:block;font-weight:bold;margin:15px 0 6px}
+    input,select{width:100%;box-sizing:border-box;padding:12px;border:1px solid #d7d1e2;border-radius:6px;font-size:15px}
+    button{width:100%;padding:14px;border:0;border-radius:7px;background:#6746a5;color:white;font-size:16px;font-weight:bold;cursor:pointer;margin-top:14px}
+    button:disabled{background:#aaa;cursor:not-allowed}
+    .secondary{background:#8267b6}
+    .notice{background:#f3effb;padding:14px;border-radius:7px;line-height:1.5}
+    .status{margin-top:12px;line-height:1.5;white-space:pre-wrap}
+    .hidden{display:none}
+  </style>
+</head>
+<body>
+
+<div class="container">
+
+  <img class="banner"
+    src="https://drive.google.com/thumbnail?id=1EVrmGKGmIECFiMT-dSnkm_0FelwEwjD-&sz=w1600"
+    alt="KameiMECS banner">
+
+  <div class="card">
+    <h2>KameiMECS Registration Form</h2>
+    <p>Welcome to KameiMECS! Take 2 minutes to complete your registration. Happy learning! 😊</p>
+  </div>
+
+  <div id="formCard" class="card">
+    <form id="registrationForm">
+
+      <label>First name *</label>
+      <input name="firstName" required>
+
+      <label>Middle name</label>
+      <input name="middleName">
+
+      <label>Last name *</label>
+      <input name="lastName" required>
+
+      <label>Mobile number *</label>
+      <input name="mobile" type="tel" maxlength="10"
+        pattern="[6-9][0-9]{9}" required>
+
+      <label>Gender *</label>
+      <select name="gender" required>
+        <option value="">Select</option>
+        <option value="M">Male</option>
+        <option value="F">Female</option>
+        <option value="Other">Other</option>
+      </select>
+
+      <label>Date of birth *</label>
+      <input name="dob" type="date" required>
+
+      <label>Instrument *</label>
+      <select name="instrument" id="instrument" required>
+        <option value="">Select</option>
+        <option>Guitar</option>
+        <option>Piano</option>
+        <option>Keyboard</option>
+        <option>Violin</option>
+        <option>Ukulele</option>
+        <option>Flute</option>
+        <option>Drums</option>
+        <option>Vocals</option>
+        <option>Music theory</option>
+        <option>Other</option>
+      </select>
+
+      <div id="otherBox" class="hidden">
+        <label>Please specify instrument *</label>
+        <input name="otherInstrument" id="otherInstrument">
+      </div>
+
+      <label>Course type *</label>
+      <select name="courseType" required>
+        <option value="">Select</option>
+        <option value="Exam">Exam</option>
+        <option value="Hobby">Hobby</option>
+      </select>
+
+      <button type="button" id="paymentButton"
+        onclick="startPayments()" disabled>
+        Set Up Payment & Subscription
+      </button>
+
+      <div id="paymentNotice" class="notice hidden">
+        Please complete the subscription authorisation and, if required,
+        the current-month payment. Then verify both before submitting
+        your registration.
+      </div>
+
+      <div id="paymentLinks" class="hidden">
+        <button type="button" class="secondary" id="subscriptionLink">
+          Authorise Subscription
+        </button>
+
+        <button type="button" class="secondary hidden" id="oneTimeLink">
+          Pay Current Month's Fee
+        </button>
+
+        <button type="button" class="secondary" onclick="checkPayments()">
+          Verify Payment & Subscription
+        </button>
+      </div>
+
+      <div id="status" class="status"></div>
+
+      <button type="submit" id="submitButton" disabled>
+        Submit Registration
+      </button>
+
+    </form>
+  </div>
+
+  <div id="successCard" class="card hidden">
+    <h2>Registration submitted!</h2>
+    <p>Thank you for registering with KameiMECS.</p>
+  </div>
+
+</div>
+
+<script>
+
+// Read invitation token from the URL.
+const TOKEN = new URLSearchParams(window.location.search).get('token') || '';
+
+let paymentsReady = false;
+let paymentLinkRequired = false;
+
+const form = document.getElementById('registrationForm');
+const statusBox = document.getElementById('status');
+const paymentButton = document.getElementById('paymentButton');
+const submitButton = document.getElementById('submitButton');
+
+
+// Common API communication function.
+async function callApi(action, data = {}) {
+
+  const response = await fetch('/api', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      action: action,
+      ...data
+    })
+  });
+
+  let result;
+
+  try {
+    result = await response.json();
+  } catch (error) {
+    throw new Error('The server returned an invalid response.');
+  }
+
+  if (!response.ok || result.success !== true) {
+    throw new Error(result.error || 'API request failed.');
+  }
+
+  return result.data;
+}
+
+
+document.getElementById('instrument').addEventListener('change', function() {
+  const show = this.value === 'Other';
+
+  document.getElementById('otherBox').classList.toggle('hidden', !show);
+  document.getElementById('otherInstrument').required = show;
+});
+
+
+const today = new Date();
+
+document.querySelector('[name="dob"]').max =
+  new Date(today.getTime() - today.getTimezoneOffset() * 60000)
+    .toISOString().split('T')[0];
+
+
+function setStatus(message) {
+  statusBox.textContent = message;
+}
+
+
+function getFormData() {
+  return Object.fromEntries(new FormData(form).entries());
+}
+
+
+function openPayment(url) {
+  if (url) {
+    window.open(url, '_blank');
+  }
+}
+
+
+// Prepare subscription and payment links.
+async function startPayments() {
+
+  if (!form.reportValidity()) return;
+
+  paymentButton.disabled = true;
+  setStatus('Preparing your subscription and payment details...');
+
+  try {
+
+    const r = await callApi('preparePayments', {
+      token: TOKEN,
+      student: getFormData()
+    });
+
+    document.getElementById('paymentLinks').classList.remove('hidden');
+    paymentLinkRequired = r.paymentLinkRequired === true;
+
+    document.getElementById('subscriptionLink').onclick = function() {
+      openPayment(r.subscriptionUrl);
+    };
+
+    const oneTime = document.getElementById('oneTimeLink');
+
+    if (paymentLinkRequired) {
+      oneTime.classList.remove('hidden');
+      oneTime.onclick = function() {
+        openPayment(r.paymentUrl);
+      };
+    } else {
+      oneTime.classList.add('hidden');
+    }
+
+    document.getElementById('paymentNotice').classList.remove('hidden');
+
+    const scheduleText = r.subscriptionStartDate && r.subscriptionStartDate!=='Immediately'
+      ? 'Your recurring subscription is scheduled to begin on ' + r.subscriptionStartDate + '. '
+      : '';
+    setStatus(scheduleText + (paymentLinkRequired
+      ? 'Your subscription and one-time payment links are ready. Complete both steps, then verify.'
+      : 'Your subscription link is ready. Authorise it, then verify.'
+    ));
+
+  } catch (e) {
+
+    setStatus(e.message || 'Unable to prepare payment details.');
+
+  } finally {
+
+    paymentButton.disabled = false;
+
+  }
+}
+
+
+// Verify payment and subscription status.
+async function checkPayments() {
+
+  setStatus('Checking with Razorpay...');
+
+  try {
+
+    const r = await callApi('getPaymentStatus', {
+      token: TOKEN
+    });
+
+    paymentsReady = r.ready === true;
+    submitButton.disabled = !paymentsReady;
+
+    if (paymentsReady) {
+
+      setStatus('Payment and subscription verified. You can now submit your registration.');
+
+    } else {
+
+      setStatus(
+        'Not yet complete.\nSubscription authorised: ' +
+        (r.authorised ? 'Yes' : 'No') +
+        (r.paymentLinkRequired ? '\nOne-time payment complete: ' : '\nOne-time payment required: ') +
+        (r.paymentLinkRequired ? (r.paid ? 'Yes' : 'No') : 'No — not required') +
+        '\n\nPlease complete the outstanding step and check again.'
+      );
+
+    }
+
+  } catch (e) {
+
+    setStatus(e.message || 'Verification failed.');
+
+  }
+}
+
+
+// Submit completed registration.
+form.addEventListener('submit', async function(event) {
+
+  event.preventDefault();
+
+  if (!paymentsReady) {
+    setStatus('Please complete and verify the required payments first.');
+    return;
+  }
+
+  submitButton.disabled = true;
+  setStatus('Submitting your registration...');
+
+  try {
+
+    await callApi('submitRegistration', {
+      token: TOKEN,
+      student: getFormData()
+    });
+
+    document.getElementById('formCard').classList.add('hidden');
+    document.getElementById('successCard').classList.remove('hidden');
+
+  } catch (e) {
+
+    submitButton.disabled = false;
+    setStatus(e.message || 'Registration could not be submitted.');
+
+  }
+
+});
+
+
+// Check invitation when the page loads.
+async function initializeRegistration() {
+
+  try {
+
+    const r = await callApi('getRegistrationConfig', {
+      token: TOKEN
+    });
+
+    if (r.alreadyRegistered) {
+
+      document.getElementById('formCard').classList.add('hidden');
+      document.getElementById('successCard').classList.remove('hidden');
+
+      return;
+    }
+
+    if (r.paymentSetupPending) {
+      paymentButton.disabled = true;
+      paymentButton.textContent = 'One-Time Payment Setup Pending';
+      setStatus('KameiMECS is preparing your one-time payment link. Please try again later.');
+      return;
+    }
+
+    paymentLinkRequired = r.paymentLinkRequired === true;
+    paymentButton.disabled = false;
+    if(r.subscriptionStartDate && r.subscriptionStartDate!=='Immediately') setStatus('Your recurring subscription is scheduled to begin on '+r.subscriptionStartDate+'.');
+
+  } catch (e) {
+
+    const card = document.getElementById('formCard');
+
+    card.innerHTML = '<h2>Registration link unavailable</h2><p></p>';
+
+    card.querySelector('p').textContent =
+      e.message || 'Please contact KameiMECS.';
+
+  }
+
+}
+
+initializeRegistration();
+
+</script>
+
+</body>
+</html>
