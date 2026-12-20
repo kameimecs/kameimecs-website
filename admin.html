@@ -42,8 +42,8 @@
     <input id="studentName" placeholder="Student name">
     <label for="startMonth">Class start month *</label>
     <select id="startMonth" required onchange="updateRegistrationModePreview()"></select>
-    <label for="originalMonthlyFee">Original monthly tuition fee (₹) *</label>
-    <input id="originalMonthlyFee" type="number" min="0.01" step="0.01" placeholder="e.g. 7440">
+    <label for="originalMonthlyFee">Original monthly fee (₹) *</label>
+    <input id="originalMonthlyFee" type="number" min="0.01" step="0.01" placeholder="For subscription">
     <p class="muted">Choose the month classes begin. Registrations through 11:59:59 PM IST on the 1st qualify for the early subscription. After that cutoff, the admin prepares a one-time current-month payment and the subscription begins the following month. The recurring fee includes a 2.5% discount.</p>
     <button id="createButton" onclick="beginRegistrationFlow()">Prepare subscription &amp; payment details</button>
     <div id="message" class="message"></div>
