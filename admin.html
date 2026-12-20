@@ -24,7 +24,6 @@
     .success{color:#176b3a}.warning{color:#8a5200}
   </style>
 </head>
-<!-- Cloudflare Git connection test: 2026-12-20 -->
 <body>
 <div class="wrap">
   <section class="card" id="loginCard">
@@ -38,53 +37,68 @@
   <main class="card hidden" id="adminCard">
     <button class="logout" onclick="logout()">Logout</button>
     <h1>KameiMECS Admin Panel</h1>
-    <h2>1. Create registration invitation</h2>
+    <h2>1. Registration details</h2>
     <label for="studentName">Student name (optional)</label>
     <input id="studentName" placeholder="Student name">
     <label for="startMonth">Class start month *</label>
-    <select id="startMonth" required></select>
-    <label for="originalMonthlyFee">Original monthly fee (₹) *</label>
+    <select id="startMonth" required onchange="updateRegistrationModePreview()"></select>
+    <label for="originalMonthlyFee">Original monthly tuition fee (₹) *</label>
     <input id="originalMonthlyFee" type="number" min="0.01" step="0.01" placeholder="e.g. 7440">
     <p class="muted">Choose the month classes begin. Registrations through 11:59:59 PM IST on the 1st qualify for the early subscription. After that cutoff, the admin prepares a one-time current-month payment and the subscription begins the following month. The recurring fee includes a 2.5% discount.</p>
-    <button id="createButton" onclick="createInvitation()">Create Registration Link</button>
+    <button id="createButton" onclick="beginRegistrationFlow()">Prepare subscription &amp; payment details</button>
     <div id="message" class="message"></div>
 
     <section id="invitationPanel" class="panel hidden">
-      <strong>Registration invitation created.</strong>
-      <label>Student registration link</label>
-      <input id="registrationUrl" readonly>
-      <button class="secondary" onclick="copyField('registrationUrl','copyRegMessage')">Copy Registration Link</button>
-      <div id="copyRegMessage" class="muted"></div>
+      <strong>Subscription and payment details prepared.</strong>
       <p id="feeSummary" class="muted"></p>
-      <p class="muted">Razorpay Plan ID: <span id="planId"></span></p>
+
+      <div class="step hidden" id="earlySubscriptionStep">
+        <h2>Early registration subscription</h2>
+        <p class="muted">The system creates the Razorpay Subscription using the recurring Plan with the 2.5% discount. After the first subscription payment is captured, the webhook automatically refunds an additional 2.5% of the original fee. Subsequent months retain the 2.5% recurring discount. The student must open and authorise the subscription link.</p>
+        <button id="prepareEarlySubscriptionButton" class="secondary" onclick="prepareEarlySubscription()">Create Subscription &amp; Authorisation Link</button>
+        <div id="earlySubscriptionResult" class="panel hidden">
+          <p><strong>Razorpay Subscription created.</strong></p>
+          <p class="muted">Subscription ID: <strong id="subscriptionId"></strong></p>
+          <label for="subscriptionUrl">Student authorisation link</label>
+          <input id="subscriptionUrl" readonly>
+          <button class="secondary" onclick="copyField('subscriptionUrl','copySubscriptionMessage')">Copy Authorisation Link</button>
+          <div id="copySubscriptionMessage" class="muted"></div>
+        </div>
+        <div id="earlySubscriptionMessage" class="message"></div>
+      </div>
 
       <div class="step hidden" id="oneTimeStep">
-        <h2>2. Prepare the current-month one-time payment</h2>
-        <p class="muted">Required for late registrations. The subscription will begin in the month after the selected class start month.</p>
+        <h2>One-time payment preparation</h2>
+        <p class="muted">Required for late registrations. The recurring subscription will begin in the month after the selected class start month.</p>
         <label for="oneTimeType">One-time amount</label>
         <select id="oneTimeType" onchange="toggleManualAmount()">
           <option value="STANDARD_5_PERCENT">Standard amount — 5% discount on original monthly fee</option>
-          <option value="MANUAL">Enter a custom amount</option>
+          <option value="MANUAL">Custom amount</option>
         </select>
         <div id="manualAmountBox" class="hidden">
           <label for="manualAmount">Custom one-time amount (₹)</label>
           <input id="manualAmount" type="number" min="0.01" step="0.01" placeholder="Enter amount">
         </div>
-        <button id="prepareOneTimeButton" class="secondary" onclick="prepareOneTimePayment()">Confirm prepare</button>
+        <button id="prepareOneTimeButton" class="secondary" onclick="prepareOneTimePayment()" disabled>Confirm &amp; Create Payment Link</button>
         <div id="oneTimePanel" class="panel hidden">
-          <strong>Amount and reference are ready.</strong>
-          <p>Amount to enter in Razorpay: <strong id="oneTimeAmount"></strong></p>
-          <label>Reference ID — copy this exactly into Razorpay</label>
-          <input id="referenceId" readonly>
-          <button class="secondary" onclick="copyField('referenceId','copyReferenceMessage')">Copy Reference ID</button>
-          <div id="copyReferenceMessage" class="muted"></div>
-          <p class="muted">In Razorpay Dashboard, create a standard Payment Link in INR. Use this exact amount and Reference ID. Keep partial payments disabled and do not create a UPI-only link. Then paste the generated short URL and Payment Link ID below.</p>
-          <label for="paymentLinkUrl">Razorpay short URL</label>
-          <input id="paymentLinkUrl" placeholder="https://rzp.io/..." autocomplete="off">
-          <label for="paymentLinkId">Payment Link ID</label>
-          <input id="paymentLinkId" placeholder="plink_..." autocomplete="off">
-          <button id="savePaymentLinkButton" onclick="savePaymentLink()">Verify & Attach Payment Link</button>
+          <p><strong>Razorpay Payment Link created automatically.</strong></p>
+          <p>One-time amount: <strong id="oneTimeAmount"></strong></p>
+          <p class="muted">Payment Link ID: <strong id="paymentLinkIdLabel"></strong></p>
+          <label for="paymentLinkUrl">Student payment link</label>
+          <input id="paymentLinkUrl" readonly>
+          <button class="secondary" onclick="copyField('paymentLinkUrl','copyPaymentLinkMessage')">Copy Payment Link</button>
+          <div id="copyPaymentLinkMessage" class="muted"></div>
           <div id="paymentLinkMessage" class="message"></div>
+        </div>
+      </div>
+      <div class="step hidden" id="finalRegistrationStep">
+        <button id="finalizeButton" onclick="finalizeRegistrationLink()" disabled>Create Registration Link</button>
+        <div id="finalizeMessage" class="message muted">Complete the required payment setup first, if applicable.</div>
+        <div id="registrationLinkPanel" class="hidden">
+          <label for="registrationUrl">Student registration link</label>
+          <input id="registrationUrl" readonly>
+          <button class="secondary" onclick="copyField('registrationUrl','copyRegMessage')">Copy Registration Link</button>
+          <div id="copyRegMessage" class="muted"></div>
         </div>
       </div>
     </section>
@@ -133,6 +147,37 @@ async function logout(){
   document.getElementById('invitationPanel').classList.add('hidden');
   document.getElementById('message').textContent='';
 }
+function updateRegistrationModePreview(){
+  const selected=document.getElementById('startMonth').value;
+  if(!selected)return;
+  // Mirror the server cutoff: 11:59:59 PM on the 1st of the selected month.
+  const parts=selected.split('-').map(Number);
+  // Server timezone is Asia/Kolkata (UTC+05:30), so use a fixed IST cutoff.
+  const cutoffUtc=Date.UTC(parts[0],parts[1]-1,1,18,29,59);
+  const mode=Date.now()>cutoffUtc?'LATE':'EARLY';
+  currentToken='';
+  document.getElementById('oneTimePanel').classList.add('hidden');
+  document.getElementById('registrationLinkPanel').classList.add('hidden');
+  document.getElementById('subscriptionUrl').value='';
+  document.getElementById('subscriptionId').textContent='';
+  document.getElementById('earlySubscriptionResult').classList.add('hidden');
+  document.getElementById('earlySubscriptionMessage').textContent='';
+  document.getElementById('paymentLinkUrl').value='';
+  document.getElementById('paymentLinkMessage').textContent='';
+  document.getElementById('oneTimePanel').classList.add('hidden');
+  document.getElementById('feeSummary').textContent='Prepare subscription details to continue. The server will confirm the registration mode.';
+  document.getElementById('oneTimeStep').classList.toggle('hidden',mode!=='LATE');
+  document.getElementById('earlySubscriptionStep').classList.toggle('hidden',mode!=='EARLY');
+  document.getElementById('finalRegistrationStep').classList.add('hidden');
+  document.getElementById('prepareOneTimeButton').disabled=true;
+  document.getElementById('prepareEarlySubscriptionButton').disabled=true;
+  document.getElementById('finalizeButton').disabled=true;
+  document.getElementById('finalizeMessage').textContent='Prepare subscription details before creating the registration link.';
+  document.getElementById('invitationPanel').classList.remove('hidden');
+  document.getElementById('message').textContent=mode==='LATE'
+    ? 'Late registration selected. Prepare subscription details, then prepare the one-time payment.'
+    : 'Early registration selected. Prepare subscription details, then create the registration link.';
+}
 function initStartMonthOptions(){
   const select=document.getElementById('startMonth');
   const now=new Date();
@@ -145,64 +190,93 @@ function initStartMonthOptions(){
     select.appendChild(option);
   }
 }
-async function createInvitation(){
+async function beginRegistrationFlow(){
   const originalMonthlyFee=document.getElementById('originalMonthlyFee').value;
   const startMonth=document.getElementById('startMonth').value;
   const button=document.getElementById('createButton');
   const msg=document.getElementById('message');
   document.getElementById('invitationPanel').classList.add('hidden');
   if(!originalMonthlyFee||Number(originalMonthlyFee)<=0){msg.textContent='Enter a valid original monthly fee.';return;}
-  button.disabled=true;msg.textContent='Creating invitation and checking for a matching monthly plan...';
+  button.disabled=true;msg.textContent='Checking registration timing and preparing the subscription plan...';
   try{
     const r=await api('adminCreateInvitation',{session,data:{
       studentName:document.getElementById('studentName').value,
       originalMonthlyFee,startMonth
     }});
     currentToken=r.token;
-    document.getElementById('registrationUrl').value=REGISTRATION_PAGE_URL+'?token='+encodeURIComponent(r.token);
     document.getElementById('feeSummary').textContent='Class start month: '+r.startMonth+' | Mode: '+r.mode+' | Subscription starts: '+r.subscriptionStartDate+' | Original fee: ₹'+r.originalMonthlyFeeRupees+' | Recurring fee after 2.5% discount: ₹'+r.recurringFeeRupees;
-    document.getElementById('oneTimeStep').classList.toggle('hidden',r.mode!=='LATE');
-    document.getElementById('planId').textContent=r.planId;
     document.getElementById('oneTimePanel').classList.add('hidden');
+    document.getElementById('registrationLinkPanel').classList.add('hidden');
     document.getElementById('paymentLinkMessage').textContent='';
-    document.getElementById('message').textContent='Registration invitation created successfully.';
+    document.getElementById('oneTimeStep').classList.toggle('hidden',r.mode!=='LATE');
+    document.getElementById('earlySubscriptionStep').classList.toggle('hidden',r.mode!=='EARLY');
+    document.getElementById('finalRegistrationStep').classList.add('hidden');
+    document.getElementById('finalizeButton').disabled=true;
+    document.getElementById('finalizeMessage').textContent=r.mode==='LATE'
+      ? 'Create the current-month Payment Link before creating the registration link.'
+      : 'Create the Razorpay Subscription and authorisation link before creating the registration link.';
+    document.getElementById('message').textContent=r.mode==='LATE'
+      ? 'Late registration identified. Complete the one-time payment steps below.'
+      : 'Early registration identified. Continue to the final registration-link button.';
     document.getElementById('invitationPanel').classList.remove('hidden');
-  }catch(e){msg.textContent=e.message||'Could not create invitation.';}
+    if(r.mode==='EARLY'){
+      document.getElementById('prepareEarlySubscriptionButton').disabled=false;
+      await prepareEarlySubscription();
+    }else{
+      document.getElementById('prepareOneTimeButton').disabled=false;
+    }
+  }catch(e){msg.textContent=e.message||'Could not prepare registration.';}
   finally{button.disabled=false;}
 }
 function toggleManualAmount(){
   const manual=document.getElementById('oneTimeType').value==='MANUAL';
   document.getElementById('manualAmountBox').classList.toggle('hidden',!manual);
 }
+async function prepareEarlySubscription(){
+  if(!currentToken)return;
+  const button=document.getElementById('prepareEarlySubscriptionButton');
+  button.disabled=true;
+  document.getElementById('earlySubscriptionMessage').textContent='Creating the Razorpay Subscription and authorisation link...';
+  try{
+    const r=await api('adminPrepareEarlySubscription',{session,token:currentToken});
+    document.getElementById('subscriptionId').textContent=r.subscriptionId;
+    document.getElementById('subscriptionUrl').value=r.subscriptionUrl;
+    document.getElementById('earlySubscriptionResult').classList.remove('hidden');
+    document.getElementById('earlySubscriptionMessage').textContent='Subscription created. The student must open and authorise the link.';
+    document.getElementById('finalRegistrationStep').classList.remove('hidden');
+    document.getElementById('finalizeButton').disabled=false;
+    document.getElementById('finalizeMessage').textContent='Subscription is ready. You can now create the student registration link.';
+  }catch(e){
+    document.getElementById('earlySubscriptionMessage').textContent=(e.message||'Could not create the subscription.')+' You can retry this step.';
+  }finally{button.disabled=false;}
+}
 async function prepareOneTimePayment(){
-  if(!currentToken){return;}
+  if(!currentToken)return;
   const type=document.getElementById('oneTimeType').value;
   const manualAmount=document.getElementById('manualAmount').value;
   const button=document.getElementById('prepareOneTimeButton');
   button.disabled=true;
-  document.getElementById('paymentLinkMessage').textContent='Preparing one-time amount...';
+  document.getElementById('paymentLinkMessage').textContent='Creating the one-time Razorpay Payment Link...';
   try{
     const r=await api('adminPrepareOneTimePayment',{session,token:currentToken,type,manualAmount});
     document.getElementById('oneTimeAmount').textContent='₹'+r.amountRupees;
-    document.getElementById('referenceId').value=r.referenceId;
+    document.getElementById('paymentLinkIdLabel').textContent=r.paymentLinkId;
+    document.getElementById('paymentLinkUrl').value=r.paymentLinkUrl;
     document.getElementById('oneTimePanel').classList.remove('hidden');
-    document.getElementById('paymentLinkMessage').textContent='Amount prepared. Create the Payment Link in Razorpay Dashboard, then attach it here.';
-  }catch(e){document.getElementById('paymentLinkMessage').textContent=e.message||'Could not prepare the amount.';}
+    document.getElementById('paymentLinkMessage').textContent='Payment Link created and saved automatically.';
+    document.getElementById('finalRegistrationStep').classList.remove('hidden');
+    document.getElementById('finalizeButton').disabled=false;
+    document.getElementById('finalizeMessage').textContent='One-time payment link is ready. You can now create the student registration link.';
+  }catch(e){document.getElementById('paymentLinkMessage').textContent=e.message||'Could not create the Payment Link.';}
   finally{button.disabled=false;}
 }
-async function savePaymentLink(){
-  const button=document.getElementById('savePaymentLinkButton');
-  button.disabled=true;
-  document.getElementById('paymentLinkMessage').textContent='Verifying Payment Link with Razorpay...';
-  try{
-    const r=await api('adminSavePaymentLink',{
-      session,token:currentToken,
-      pastedUrl:document.getElementById('paymentLinkUrl').value,
-      pastedId:document.getElementById('paymentLinkId').value
-    });
-    document.getElementById('paymentLinkMessage').textContent='Verified and attached successfully. Amount: ₹'+r.amountRupees+'. The registration link is now ready to share.';
-  }catch(e){document.getElementById('paymentLinkMessage').textContent=e.message||'Could not verify the Payment Link.';}
-  finally{button.disabled=false;}
+function finalizeRegistrationLink(){
+  if(!currentToken)return;
+  const url=REGISTRATION_PAGE_URL+'?token='+encodeURIComponent(currentToken);
+  document.getElementById('registrationUrl').value=url;
+  document.getElementById('registrationLinkPanel').classList.remove('hidden');
+  document.getElementById('finalizeMessage').textContent='Registration link created. You can now copy it and share it with the student.';
+  document.getElementById('finalizeButton').disabled=true;
 }
 async function copyField(fieldId,messageId){
   const field=document.getElementById(fieldId),msg=document.getElementById(messageId);
@@ -215,6 +289,7 @@ async function copyField(fieldId,messageId){
 }
 document.getElementById('password').addEventListener('keydown',e=>{if(e.key==='Enter')login();});
 initStartMonthOptions();
+updateRegistrationModePreview();
 </script>
 </body>
 </html>
